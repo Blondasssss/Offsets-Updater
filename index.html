@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Offset Updater Pro</title>
+    <style>
+        :root {
+            --bg: #0d0e12;
+            --card: #1c1e26;
+            --primary: #00bcff;
+            --secondary: #ff9900;
+            --success: #00ff66;
+            --text: #e1e1e6;
+            --border: #2d2d33;
+            --code-bg: #090a0d;
+        }
+
+        /* Reset i baza */
+        * { box-sizing: border-box; }
+        body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 20px; display: flex; justify-content: center; overflow-x: hidden; }
+        
+        .container { 
+            width: 100%; 
+            max-width: 1100px; 
+            background: var(--card); 
+            padding: 30px; 
+            border-radius: 16px; 
+            border: 1px solid var(--border); 
+            box-shadow: 0 25px 50px rgba(0,0,0,0.5); 
+            display: flex; 
+            flex-direction: column; 
+            gap: 20px;
+        }
+        
+        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 15px; }
+        .lang-select { background: #2d2d33; color: white; border: 1px solid var(--border); padding: 6px 12px; border-radius: 6px; cursor: pointer; }
+
+        .status-bar { background: #15171e; padding: 12px 15px; border-radius: 8px; display: flex; align-items: center; font-size: 13px; border: 1px solid var(--border); }
+        .dot { height: 8px; width: 8px; border-radius: 50%; margin-right: 10px; }
+        .online { background: var(--success); box-shadow: 0 0 8px var(--success); }
+        .offline { background: #ff4444; }
+
+        .drop-zone { 
+            border: 2px dashed var(--border); padding: 40px 20px; text-align: center; border-radius: 12px; 
+            transition: 0.3s; cursor: pointer; background: #15171e;
+        }
+        .drop-zone:hover { border-color: var(--primary); background: #1a1d26; }
+
+        /* GŁÓWNA ZMIANA: Grid z ograniczonym rozmiarem */
+        .grid { 
+            display: grid; 
+            grid-template-columns: 320px 1fr; 
+            gap: 20px; 
+            min-height: 450px;
+            max-width: 100%;
+        }
+
+        .panel { 
+            background: #15171e; 
+            padding: 20px; 
+            border-radius: 10px; 
+            border: 1px solid var(--border); 
+            display: flex; 
+            flex-direction: column;
+            min-width: 0; /* To zapobiega wypychaniu kontenera przez długi tekst */
+        }
+        
+        /* Obsługa przewijania i blokada rozszerzania */
+        .scroll-box { 
+            background: var(--code-bg); 
+            flex-grow: 1; 
+            overflow: auto; 
+            font-family: 'Consolas', monospace; 
+            font-size: 12px; 
+            padding: 12px; 
+            border-radius: 6px; 
+            border: 1px solid #1a1a1a;
+            white-space: pre; /* Zachowuje formatowanie kodu */
+        }
+
+        #log { color: #888; white-space: normal; } /* Logi mogą zawijać wiersze */
+        #preview { color: #ccc; }
+
+        .btn { 
+            width: 100%; 
+            padding: 14px; 
+            border-radius: 8px; 
+            font-weight: 700; 
+            cursor: pointer; 
+            border: none; 
+            transition: 0.2s; 
+            font-size: 13px; 
+            margin-top: 15px; 
+            text-transform: uppercase;
+            flex-shrink: 0;
+        }
+        .btn-update { background: var(--secondary); color: white; }
+        .btn-download { background: var(--success); color: #000; display: none; }
+        .btn:disabled { background: #333; color: #666; cursor: not-allowed; }
+
+        h3 { font-size: 12px; margin: 0 0 12px 0; color: var(--primary); text-transform: uppercase; letter-spacing: 1px; }
+        .log-success { color: var(--success); font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <h1 style="font-size: 18px; margin: 0;">OFFSETPREPC <span style="font-weight: 200;">V2.2</span></h1>
+        <select class="lang-select" id="langSelector" onchange="changeLang(this.value)">
+            <option value="en" selected>English</option>
+            <option value="pl">Polski</option>
+            <option value="se">Svenska</option>
+        </select>
+    </div>
+
+    <div class="status-bar">
+        <span id="dot" class="dot offline"></span>
+        <span id="txt-status">Connecting...</span>
+    </div>
+
+    <div id="dropZone" class="drop-zone" onclick="document.getElementById('fileInput').click()">
+        <span id="txt-drop">Drag and drop file here or click to upload</span>
+        <input type="file" id="fileInput" hidden onchange="handleFile(this.files)">
+        <div id="fileName" style="margin-top:8px; color: var(--secondary); font-size: 14px;"></div>
+    </div>
+
+    <div class="grid">
+        <div class="panel">
+            <h3 id="txt-log-title">Update Log</h3>
+            <div id="log" class="scroll-box"></div>
+            <button id="updateBtn" class="btn btn-update" onclick="runUpdate()" disabled>UPDATE DATA</button>
+        </div>
+        <div class="panel">
+            <h3 id="txt-preview-title">Code Preview</h3>
+            <div id="preview" class="scroll-box">Waiting for file...</div>
+            <button id="downloadBtn" class="btn btn-download" onclick="download()">DOWNLOAD UPDATED FILE</button>
+        </div>
+    </div>
+</div>
+
+<script>
+const translations = {
+    en: {
+        status_load: "Loading GitHub database...",
+        status_ready: "System synchronized",
+        status_error: "Connection failed",
+        drop: "Drag and drop file here or click to upload",
+        log_title: "Update Log",
+        preview_title: "Code Preview",
+        update_btn: "UPDATE DATA",
+        download_btn: "DOWNLOAD UPDATED FILE",
+        log_ready: "File loaded.",
+        log_start: "Analyzing...",
+        log_updated: "Updated",
+        log_finish: "Done. Changes: "
+    },
+    pl: {
+        status_load: "Ładowanie bazy danych...",
+        status_ready: "System zsynchronizowany",
+        status_error: "Błąd połączenia",
+        drop: "Przeciągnij plik tutaj lub kliknij aby wybrać",
+        log_title: "Logi aktualizacji",
+        preview_title: "Podgląd kodu",
+        update_btn: "ZAAKTUALIZUJ DANE",
+        download_btn: "POBIERZ PLIK",
+        log_ready: "Plik wczytany.",
+        log_start: "Analizowanie...",
+        log_updated: "Zaktualizowano",
+        log_finish: "Gotowe. Zmiany: "
+    },
+    se: {
+        status_load: "Laddar databas...",
+        status_ready: "Systemet är synkroniserat",
+        status_error: "Anslutningsfel",
+        drop: "Dra och släpp filen här eller klicka för att välja",
+        log_title: "Uppdateringslogg",
+        preview_title: "Kodgranskning",
+        update_btn: "UPPDATERA DATA",
+        download_btn: "LADDA NER FIL",
+        log_ready: "Filen laddades.",
+        log_start: "Analyserar...",
+        log_updated: "Uppdaterad",
+        log_finish: "Klar. Ändringar: "
+    }
+};
+
+let currentLang = 'en';
+let remoteDB = {};
+let fileContent = "";
+let fileName = "";
+let finalContent = "";
+
+async function fetchDB() {
+    const urls = [
+        'https://raw.githubusercontent.com/a2x/cs2-dumper/main/output/client_dll.cs',
+        'https://raw.githubusercontent.com/a2x/cs2-dumper/main/output/offsets.cs'
+    ];
+    try {
+        const results = await Promise.all(urls.map(u => fetch(u).then(r => r.text())));
+        const combined = results.join("\n");
+        const regex = /([a-zA-Z0-9_]+)\s*=\s*(0x[0-9a-fA-F]+|[0-9]+)/g;
+        let m;
+        while ((m = regex.exec(combined)) !== null) { remoteDB[m[1]] = m[2]; }
+        document.getElementById('dot').className = "dot online";
+        updateUI();
+    } catch (e) {
+        document.getElementById('txt-status').innerText = translations[currentLang].status_error;
+    }
+}
+
+function updateUI() {
+    const t = translations[currentLang];
+    document.getElementById('txt-status').innerText = Object.keys(remoteDB).length > 0 ? t.status_ready : t.status_load;
+    document.getElementById('txt-drop').innerText = fileName ? fileName : t.drop;
+    document.getElementById('txt-log-title').innerText = t.log_title;
+    document.getElementById('txt-preview-title').innerText = t.preview_title;
+    document.getElementById('updateBtn').innerText = t.update_btn;
+    document.getElementById('downloadBtn').innerText = t.download_btn;
+}
+
+function changeLang(l) { currentLang = l; updateUI(); }
+
+function handleFile(files) {
+    const file = files[0];
+    if(!file) return;
+    fileName = file.name;
+    document.getElementById('fileName').innerText = fileName;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+        fileContent = e.target.result;
+        document.getElementById('preview').innerText = fileContent;
+        document.getElementById('updateBtn').disabled = false;
+        updateUI();
+        addLog(translations[currentLang].log_ready);
+    };
+    reader.readAsText(file);
+}
+
+function runUpdate() {
+    addLog(translations[currentLang].log_start);
+    let count = 0;
+    const lines = fileContent.split('\n');
+    const processed = lines.map(line => {
+        const match = line.match(/([a-zA-Z0-9_]+)\s*=\s*(0x[0-9a-fA-F]+|[0-9]+)/);
+        if(match) {
+            const name = match[1];
+            const oldV = match[2];
+            if(remoteDB[name] && remoteDB[name] !== oldV) {
+                addLog(`${translations[currentLang].log_updated}: ${name}`, true);
+                count++;
+                return line.replace(oldV, remoteDB[name]);
+            }
+        }
+        return line;
+    });
+    finalContent = processed.join('\n');
+    document.getElementById('preview').innerText = finalContent;
+    addLog(translations[currentLang].log_finish + count);
+    document.getElementById('downloadBtn').style.display = 'block';
+}
+
+function addLog(msg, success = false) {
+    const l = document.getElementById('log');
+    const div = document.createElement('div');
+    if(success) div.className = "log-success";
+    div.innerText = "> " + msg;
+    l.appendChild(div);
+    l.scrollTop = l.scrollHeight;
+}
+
+function download() {
+    const blob = new Blob([finalContent], {type: 'text/plain'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = "updated_" + fileName; a.click();
+}
+
+fetchDB();
+</script>
+
+</body>
+</html>
